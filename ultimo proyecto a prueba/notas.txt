@@ -1,0 +1,2 @@
+mesa queda bloquedad despues del cobro, y asi abra el qr el cliente anterio ya no puede entrar
+a menos que vuelva escanear 
