@@ -17,7 +17,26 @@ export default function Menu() {
   const [categories, setCategories]   = useState(DEFAULT_CATEGORIES)
   const [nuevaCat, setNuevaCat]       = useState('')
   const [tabMenu, setTabMenu]         = useState('platos')
+  const [deshabilitados, setDeshabilitados] = useState(new Set())
   const showToast = useToast()
+
+  // Cargar platos deshabilitados
+  useEffect(() => {
+    if (!restoId) return
+    getDoc(doc(db, 'restaurantes', restoId, 'config', 'menu')).then(snap => {
+      if (snap.exists()) setDeshabilitados(new Set(snap.data().deshabilitados || []))
+    })
+  }, [restoId])
+
+  const toggleDeshabilitar = async (itemId) => {
+    const nuevo = new Set(deshabilitados)
+    if (nuevo.has(itemId)) nuevo.delete(itemId)
+    else nuevo.add(itemId)
+    setDeshabilitados(nuevo)
+    await setDoc(doc(db, 'restaurantes', restoId, 'config', 'menu'),
+      { deshabilitados: [...nuevo] }, { merge: true })
+    showToast(nuevo.has(itemId) ? '🚫 Plato deshabilitado' : '✅ Plato habilitado')
+  }
 
   // ── Categorías ──────────────────────────────────────────────────
   const loadCategories = async () => {
@@ -187,14 +206,19 @@ export default function Menu() {
             ) : Object.entries(byCategory).map(([cat, catItems]) => (
               <div key={cat} style={{ marginBottom:20 }}>
                 <div className="section-label">{cat}</div>
-                {catItems.map(item => (
+                {catItems.map(item => {
+                  const disabled = deshabilitados.has(item.id)
+                  return (
                   <div key={item.id} style={{
-                    background:'var(--card)', border:'1.5px solid var(--border)',
+                    background: disabled ? 'rgba(255,255,255,.02)' : 'var(--card)',
+                    border:`1.5px solid ${disabled ? 'rgba(255,77,77,.3)' : 'var(--border)'}`,
                     borderRadius:14, marginBottom:8, overflow:'hidden',
-                    display:'flex', alignItems:'stretch' }}>
+                    display:'flex', alignItems:'stretch',
+                    opacity: disabled ? 0.7 : 1, transition:'all .2s' }}>
                     {item.fotoUrl ? (
                       <img src={item.fotoUrl} alt={item.name}
-                        style={{ width:72, height:72, objectFit:'cover', flexShrink:0 }}
+                        style={{ width:72, height:72, objectFit:'cover', flexShrink:0,
+                          filter: disabled ? 'grayscale(1)' : 'none' }}
                         loading="lazy" />
                     ) : (
                       <div style={{ width:72, height:72, background:'var(--surface)',
@@ -204,13 +228,31 @@ export default function Menu() {
                     <div style={{ flex:1, padding:'10px 12px', display:'flex',
                       alignItems:'center', justifyContent:'space-between', gap:8 }}>
                       <div>
-                        <div style={{ fontWeight:700, fontSize:14 }}>{item.name}</div>
-                        <div style={{ color:'var(--accent)', fontFamily:'var(--mono)',
-                          fontWeight:700, fontSize:13, marginTop:2 }}>
+                        <div style={{ display:'flex', alignItems:'center', gap:6 }}>
+                          <div style={{ fontWeight:700, fontSize:14,
+                            textDecoration: disabled ? 'line-through' : 'none',
+                            color: disabled ? 'var(--muted)' : 'var(--text)' }}>{item.name}</div>
+                          {disabled && (
+                            <span style={{ background:'rgba(255,77,77,.15)', color:'#ff4d4d',
+                              fontSize:9, fontWeight:800, padding:'2px 7px',
+                              borderRadius:20, letterSpacing:1 }}>AGOTADO</span>
+                          )}
+                        </div>
+                        <div style={{ color: disabled ? 'var(--muted)' : 'var(--accent)',
+                          fontFamily:'var(--mono)', fontWeight:700, fontSize:13, marginTop:2 }}>
                           S/ {Number(item.price).toFixed(2)}
                         </div>
                       </div>
                       <div style={{ display:'flex', gap:6 }}>
+                        <button
+                          onClick={() => toggleDeshabilitar(item.id)}
+                          title={disabled ? 'Habilitar plato' : 'Marcar como agotado'}
+                          style={{ padding:'7px 10px', fontSize:13, borderRadius:10, border:'none',
+                            cursor:'pointer', fontWeight:700,
+                            background: disabled ? 'rgba(39,201,122,.15)' : 'rgba(255,77,77,.12)',
+                            color: disabled ? 'var(--green)' : '#ff4d4d' }}>
+                          {disabled ? '✅' : '🚫'}
+                        </button>
                         <button className="btn btn-ghost" style={{ padding:'7px 10px', fontSize:13 }}
                           onClick={() => startEdit(item)}>✏️</button>
                         <button className="btn btn-danger" style={{ padding:'7px 10px', fontSize:13 }}
@@ -218,7 +260,8 @@ export default function Menu() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  )
+                })}
               </div>
             ))}
           </div>

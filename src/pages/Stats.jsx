@@ -36,12 +36,13 @@ export default function Stats() {
 
         const orders = snap.docs.map(d => d.data())
 
-        // Stats
-        const totalVentas = orders.reduce((a,o) =>
-          a + (o.items||[]).reduce((b,i) => b+i.price*i.qty, 0) + (o.extrasPrice||0), 0)
-        const totalPedidos = orders.length
+        // Stats básicos
+        const totalVentas   = orders.reduce((a,o) => a + (o.totalFinal || (o.items||[]).reduce((b,i) => b+i.price*i.qty, 0) + (o.extrasPrice||0)), 0)
+        const totalPedidos  = orders.length
+        const totalYape     = orders.reduce((a,o) => a + (o.pagoYape     || 0), 0)
+        const totalEfectivo = orders.reduce((a,o) => a + (o.pagoEfectivo || 0), 0)
 
-        // Por categoría / plato
+        // Por plato
         const byItem = {}
         orders.forEach(o => {
           (o.items||[]).forEach(item => {
@@ -50,16 +51,14 @@ export default function Stats() {
             byItem[item.name].total += item.price * item.qty
           })
         })
-        const topItems = Object.entries(byItem)
-          .sort(([,a],[,b]) => b.qty - a.qty)
-          .slice(0,10)
+        const topItems = Object.entries(byItem).sort(([,a],[,b]) => b.qty - a.qty).slice(0,10)
 
         // Por mesa
         const byMesa = {}
         orders.forEach(o => {
           if (!byMesa[o.mesa]) byMesa[o.mesa] = { count:0, total:0 }
           byMesa[o.mesa].count++
-          byMesa[o.mesa].total += (o.items||[]).reduce((a,i) => a+i.price*i.qty,0) + (o.extrasPrice||0)
+          byMesa[o.mesa].total += (o.totalFinal || (o.items||[]).reduce((a,i) => a+i.price*i.qty,0) + (o.extrasPrice||0))
         })
         const topMesas = Object.entries(byMesa).sort(([,a],[,b]) => b.total-a.total)
 
@@ -73,7 +72,18 @@ export default function Stats() {
         })
         const peakHour = Object.entries(byHour).sort(([,a],[,b]) => b-a)[0]
 
-        setData({ totalVentas, totalPedidos, topItems, topMesas, peakHour, byHour })
+        // Por día (últimos 7 días)
+        const byDay = {}
+        orders.forEach(o => {
+          if (o.completedAtISO) {
+            const d = new Date(o.completedAtISO).toLocaleDateString('es-PE', { weekday:'short', day:'numeric' })
+            if (!byDay[d]) byDay[d] = { count:0, total:0 }
+            byDay[d].count++
+            byDay[d].total += (o.totalFinal || (o.items||[]).reduce((a,i) => a+i.price*i.qty,0) + (o.extrasPrice||0))
+          }
+        })
+
+        setData({ totalVentas, totalPedidos, totalYape, totalEfectivo, topItems, topMesas, peakHour, byHour, byDay })
       } catch (e) { console.error(e) }
       setLoading(false)
     }
@@ -130,6 +140,77 @@ export default function Stats() {
               </div>
             ))}
           </div>
+
+          {/* Desglose pago */}
+          {(data.totalYape > 0 || data.totalEfectivo > 0) && (
+            <div style={{ marginBottom:20 }}>
+              <div className="section-label">💳 Desglose de cobros</div>
+              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
+                <div style={{ background:'var(--card)', border:'1.5px solid #6c47ff44',
+                  borderRadius:14, padding:'14px 16px' }}>
+                  <div style={{ fontSize:20, marginBottom:4 }}>📲</div>
+                  <div style={{ fontFamily:'var(--mono)', fontSize:18, fontWeight:500,
+                    color:'#a78bfa' }}>S/{data.totalYape.toFixed(2)}</div>
+                  <div style={{ fontSize:10, color:'var(--muted)', letterSpacing:2,
+                    textTransform:'uppercase', marginTop:2 }}>Yape</div>
+                </div>
+                <div style={{ background:'var(--card)', border:'1.5px solid var(--green)44',
+                  borderRadius:14, padding:'14px 16px' }}>
+                  <div style={{ fontSize:20, marginBottom:4 }}>💵</div>
+                  <div style={{ fontFamily:'var(--mono)', fontSize:18, fontWeight:500,
+                    color:'var(--green)' }}>S/{data.totalEfectivo.toFixed(2)}</div>
+                  <div style={{ fontSize:10, color:'var(--muted)', letterSpacing:2,
+                    textTransform:'uppercase', marginTop:2 }}>Efectivo</div>
+                </div>
+              </div>
+              {/* Barra proporcional */}
+              {data.totalVentas > 0 && (
+                <div style={{ marginTop:10 }}>
+                  <div style={{ height:8, background:'var(--border)', borderRadius:4, overflow:'hidden', display:'flex' }}>
+                    <div style={{ height:'100%', background:'#6c47ff',
+                      width:`${(data.totalYape/data.totalVentas)*100}%`, transition:'width .5s' }} />
+                    <div style={{ height:'100%', background:'var(--green)',
+                      width:`${(data.totalEfectivo/data.totalVentas)*100}%`, transition:'width .5s' }} />
+                  </div>
+                  <div style={{ display:'flex', justifyContent:'space-between',
+                    fontSize:10, color:'var(--muted)', marginTop:4 }}>
+                    <span>Yape {data.totalVentas>0?Math.round(data.totalYape/data.totalVentas*100):0}%</span>
+                    <span>Efectivo {data.totalVentas>0?Math.round(data.totalEfectivo/data.totalVentas*100):0}%</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Ventas por día */}
+          {Object.keys(data.byDay).length > 1 && (
+            <div style={{ marginBottom:20 }}>
+              <div className="section-label">📅 Ventas por día</div>
+              <div style={{ background:'var(--card)', border:'1.5px solid var(--border)',
+                borderRadius:14, padding:'14px 16px' }}>
+                {(() => {
+                  const dias = Object.entries(data.byDay)
+                  const maxTotal = Math.max(...dias.map(([,d]) => d.total))
+                  return dias.map(([dia, d]) => (
+                    <div key={dia} style={{ marginBottom:10 }}>
+                      <div style={{ display:'flex', justifyContent:'space-between',
+                        fontSize:12, marginBottom:4 }}>
+                        <span style={{ fontWeight:700, color:'var(--text)' }}>{dia}</span>
+                        <span style={{ fontFamily:'var(--mono)', color:'var(--green)' }}>
+                          S/{d.total.toFixed(2)} · {d.count} ped.
+                        </span>
+                      </div>
+                      <div style={{ height:6, background:'var(--border)', borderRadius:3 }}>
+                        <div style={{ height:'100%', borderRadius:3,
+                          background:'linear-gradient(90deg,var(--green),var(--accent))',
+                          width:`${(d.total/maxTotal)*100}%`, transition:'width .5s' }} />
+                      </div>
+                    </div>
+                  ))
+                })()}
+              </div>
+            </div>
+          )}
 
           {/* Top platos */}
           <div style={{ marginBottom:20 }}>

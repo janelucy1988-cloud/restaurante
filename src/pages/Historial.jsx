@@ -10,6 +10,8 @@ export default function Historial() {
   const [orders, setOrders]             = useState([])
   const [loading, setLoading]           = useState(true)
   const [filter, setFilter]             = useState('hoy')
+  const [fechaDesde, setFechaDesde]     = useState('')
+  const [fechaHasta, setFechaHasta]     = useState('')
   const [clearing, setClearing]         = useState(false)
   const [confirmLimpiar, setConfirmLimpiar] = useState(false)
   const showToast = useToast()
@@ -27,6 +29,14 @@ export default function Historial() {
         const start = new Date(); start.setDate(start.getDate()-7)
         q = query(col, where('completedAtISO', '>=', start.toISOString()),
           orderBy('completedAtISO', 'desc'), limit(200))
+      } else if (filter === 'fecha' && fechaDesde) {
+        const start = new Date(fechaDesde); start.setHours(0,0,0,0)
+        const end   = fechaHasta ? new Date(fechaHasta) : new Date(fechaDesde)
+        end.setHours(23,59,59,999)
+        q = query(col,
+          where('completedAtISO', '>=', start.toISOString()),
+          where('completedAtISO', '<=', end.toISOString()),
+          orderBy('completedAtISO', 'desc'), limit(300))
       } else {
         q = query(col, orderBy('completedAtISO', 'desc'), limit(300))
       }
@@ -44,7 +54,7 @@ export default function Historial() {
     setLoading(false)
   }
 
-  useEffect(() => { load() }, [filter])
+  useEffect(() => { load() }, [filter, fechaDesde, fechaHasta])
 
   const limpiarHistorial = async () => {
     if (!confirmLimpiar) { setConfirmLimpiar(true); return }
@@ -88,17 +98,41 @@ export default function Historial() {
       </div>
 
       {/* Filtros */}
-      <div style={{ display:'flex', gap:8, padding:'12px 16px',
-        borderBottom:'1px solid var(--border)' }}>
-        {[['hoy','Hoy'],['semana','7 días'],['todo','Todo']].map(([val,label]) => (
-          <button key={val} onClick={() => setFilter(val)} style={{
-            background: filter===val ? 'var(--accent)' : 'var(--card)',
-            border: `1.5px solid ${filter===val ? 'var(--accent)' : 'var(--border)'}`,
-            color: filter===val ? '#111' : 'var(--muted)',
-            borderRadius:20, padding:'7px 16px',
-            fontSize:13, fontWeight:700, cursor:'pointer', fontFamily:'var(--font)',
-          }}>{label}</button>
-        ))}
+      <div style={{ padding:'12px 16px', borderBottom:'1px solid var(--border)' }}>
+        <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginBottom: filter==='fecha' ? 10 : 0 }}>
+          {[['hoy','Hoy'],['semana','7 días'],['todo','Todo'],['fecha','📅 Fecha']].map(([val,label]) => (
+            <button key={val} onClick={() => setFilter(val)} style={{
+              background: filter===val ? 'var(--accent)' : 'var(--card)',
+              border: `1.5px solid ${filter===val ? 'var(--accent)' : 'var(--border)'}`,
+              color: filter===val ? '#111' : 'var(--muted)',
+              borderRadius:20, padding:'7px 16px',
+              fontSize:13, fontWeight:700, cursor:'pointer', fontFamily:'var(--font)',
+            }}>{label}</button>
+          ))}
+        </div>
+        {filter === 'fecha' && (
+          <div style={{ display:'flex', gap:8, alignItems:'center', marginTop:10, flexWrap:'wrap' }}>
+            <div style={{ display:'flex', flexDirection:'column', gap:3, flex:1 }}>
+              <label style={{ fontSize:10, color:'var(--muted)', letterSpacing:1,
+                textTransform:'uppercase', fontWeight:700 }}>Desde</label>
+              <input type="date" value={fechaDesde}
+                onChange={e => setFechaDesde(e.target.value)}
+                style={{ background:'var(--card)', border:'1.5px solid var(--border)',
+                  borderRadius:10, padding:'8px 12px', color:'var(--text)',
+                  fontSize:14, fontFamily:'var(--font)', outline:'none', width:'100%' }} />
+            </div>
+            <div style={{ display:'flex', flexDirection:'column', gap:3, flex:1 }}>
+              <label style={{ fontSize:10, color:'var(--muted)', letterSpacing:1,
+                textTransform:'uppercase', fontWeight:700 }}>Hasta</label>
+              <input type="date" value={fechaHasta}
+                onChange={e => setFechaHasta(e.target.value)}
+                min={fechaDesde}
+                style={{ background:'var(--card)', border:'1.5px solid var(--border)',
+                  borderRadius:10, padding:'8px 12px', color:'var(--text)',
+                  fontSize:14, fontFamily:'var(--font)', outline:'none', width:'100%' }} />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Stats — 2 filas: pedidos+total arriba, yape+efectivo+total abajo */}

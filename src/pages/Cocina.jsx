@@ -24,17 +24,40 @@ function Timer({ timeISO }) {
   }, [timeISO])
   const mm = String(Math.floor(elapsed / 60)).padStart(2, '0')
   const ss = String(elapsed % 60).padStart(2, '0')
-  const urgent = elapsed >= 1200
-  const warn   = elapsed >= 600
+  const urgent = elapsed >= 1200  // 20 min — crítico
+  const warn   = elapsed >= 600   // 10 min — alerta
+  const alarm  = elapsed >= 600 && elapsed % 60 === 0  // pitido cada minuto desde los 10 min
+
+  useEffect(() => {
+    if (alarm) playBeepMesa()
+  }, [alarm])
+
   return (
     <div style={{ textAlign:'right' }}>
-      <div style={{ fontFamily:'var(--mono)', fontSize:32, fontWeight:500, lineHeight:1,
+      <div style={{
+        fontFamily:'var(--mono)', fontSize:32, fontWeight:500, lineHeight:1,
         color: urgent ? 'var(--red)' : warn ? 'var(--yellow)' : 'var(--green)',
-        animation: urgent ? 'pulse 1s infinite' : 'none' }}>
+        animation: urgent ? 'timerUrgent 0.5s infinite' : warn ? 'pulse 1s infinite' : 'none',
+        textShadow: urgent ? '0 0 12px rgba(255,77,77,.8)' : warn ? '0 0 8px rgba(255,200,0,.5)' : 'none',
+      }}>
         {mm}:{ss}
       </div>
-      <div style={{ fontSize:9, color:'var(--muted)', letterSpacing:2, textTransform:'uppercase' }}>en espera</div>
-      <style>{`@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}`}</style>
+      {warn && (
+        <div style={{ fontSize:9, color: urgent ? 'var(--red)' : 'var(--yellow)',
+          letterSpacing:1, fontWeight:800, textTransform:'uppercase', marginTop:2,
+          animation:'pulse 1s infinite' }}>
+          {urgent ? '⚠ URGENTE' : '⏰ DEMORADO'}
+        </div>
+      )}
+      {!warn && (
+        <div style={{ fontSize:9, color:'var(--muted)', letterSpacing:2, textTransform:'uppercase', marginTop:2 }}>
+          en espera
+        </div>
+      )}
+      <style>{`
+        @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+        @keyframes timerUrgent{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.6;transform:scale(1.05)}}
+      `}</style>
     </div>
   )
 }

@@ -111,6 +111,9 @@ export default function ClienteMesa() {
   const [sending, setSending] = useState(false)
   const [tab, setTab]         = useState('estado')
   const [activeOrders, setActiveOrders] = useState({})
+  const [buscar, setBuscar]   = useState('')
+  const [deshabilitados, setDeshabilitados] = useState(new Set())
+  const [notasPlato, setNotasPlato] = useState({}) // { itemId: 'sin cebolla' }
   const unsubPedidoRef = useRef(null)
 
   // Persistir screen en sesión para restaurar al refrescar
@@ -142,7 +145,14 @@ export default function ClienteMesa() {
 
   const unsubRestoRef = useRef(null)
 
-  // ── 2. Inicializar sesión de mesa + escuchar estado QR en tiempo real ──
+  // ── 1b. Escuchar platos deshabilitados en tiempo real ───────────
+  useEffect(() => {
+    if (!restoId) return
+    const unsub = onSnapshot(doc(db, 'restaurantes', restoId, 'config', 'menu'), snap => {
+      if (snap.exists()) setDeshabilitados(new Set(snap.data().deshabilitados || []))
+    })
+    return () => unsub()
+  }, [restoId])
   useEffect(() => {
     async function init() {
       try {
@@ -356,7 +366,14 @@ export default function ClienteMesa() {
         Object.entries(carrito).forEach(([id, qty]) => {
           for (const items of Object.values(menu)) {
             const item = items.find(i => i.id === id)
-            if (item) { itemsArr.push({ id: item.id, name: item.name, price: item.price, qty, category: item.category || '' }); break }
+            if (item) {
+              itemsArr.push({
+                id: item.id, name: item.name, price: item.price, qty,
+                category: item.category || '',
+                nota: notasPlato[id]?.trim() || '',
+              })
+              break
+            }
           }
         })
       }
@@ -388,6 +405,7 @@ export default function ClienteMesa() {
 
       setCarrito({})
       setNotas('')
+      setNotasPlato({})
       // Persistir pantalla seguimiento en sesión
       const sesActual = getClienteSession(mesaKey)
       if (sesActual) saveClienteSession(mesaKey, { ...sesActual, screen: 'seguimiento' })
@@ -742,56 +760,124 @@ export default function ClienteMesa() {
 
       {!menu ? (
         <div style={{ textAlign:'center', padding:60, color:'#8b949e' }}>Cargando menú...</div>
-      ) : Object.entries(menu).map(([cat, items]) => (
-        <div key={cat} style={{ padding:'16px 16px 4px' }}>
-          <div style={{ fontSize:11, fontWeight:800, letterSpacing:3,
-            color:'#f5a623', textTransform:'uppercase', marginBottom:10,
-            borderBottom:'1px solid #21262d', paddingBottom:6 }}>{cat}</div>
-          {items.map(item => {
-            const qty = carrito[item.id] || 0
-            return (
-              <div key={item.id} style={{
-                background: qty > 0 ? 'rgba(245,166,35,.08)' : '#161b22',
-                border:`1.5px solid ${qty > 0 ? '#f5a623' : '#30363d'}`,
-                borderRadius:14, marginBottom:8, overflow:'hidden',
-                display:'flex', alignItems:'stretch', transition:'all .15s' }}>
-                {item.fotoUrl ? (
-                  <img src={item.fotoUrl} alt={item.name} loading="lazy"
-                    style={{ width:80, height:80, objectFit:'cover', flexShrink:0 }} />
-                ) : (
-                  <div style={{ width:80, height:80, background:'#21262d',
-                    display:'flex', alignItems:'center', justifyContent:'center',
-                    fontSize:28, flexShrink:0, color:'#30363d' }}>🍽</div>
+      ) : (() => {
+        const q = buscar.toLowerCase().trim()
+        const menuFiltrado = Object.entries(menu).reduce((acc, [cat, items]) => {
+          const f = items.filter(i => !q || i.name.toLowerCase().includes(q))
+          if (f.length > 0) acc[cat] = f
+          return acc
+        }, {})
+
+        return (
+          <>
+            {/* Buscador */}
+            <div style={{ padding:'10px 16px 4px' }}>
+              <div style={{ display:'flex', alignItems:'center', gap:8,
+                background:'#161b22', border:'1.5px solid #30363d',
+                borderRadius:12, padding:'10px 14px' }}>
+                <span style={{ fontSize:16, color:'#8b949e' }}>🔍</span>
+                <input type="text" placeholder="Buscar plato..."
+                  value={buscar} onChange={e => setBuscar(e.target.value)}
+                  style={{ flex:1, background:'none', border:'none', color:'white',
+                    fontSize:15, outline:'none', fontFamily:'system-ui,sans-serif' }} />
+                {buscar && (
+                  <button onClick={() => setBuscar('')}
+                    style={{ background:'none', border:'none', color:'#8b949e',
+                      fontSize:18, cursor:'pointer', padding:0, lineHeight:1 }}>✕</button>
                 )}
-                <div style={{ flex:1, padding:'10px 12px', display:'flex',
-                  alignItems:'center', justifyContent:'space-between' }}>
-                  <div>
-                    <div style={{ fontWeight:600, fontSize:15, color:'#c9d1d9' }}>{item.name}</div>
-                    <div style={{ color:'#f5a623', fontWeight:800, fontSize:14,
-                      fontFamily:'monospace', marginTop:2 }}>S/ {item.price}.00</div>
-                  </div>
-                  <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                    <button onClick={() => setQty(item.id,-1)} style={{
-                      width:34, height:34, borderRadius:'50%', background:'#21262d',
-                      border:'1.5px solid #30363d', color:'white', fontSize:20,
-                      cursor:'pointer', display:'flex', alignItems:'center',
-                      justifyContent:'center', fontWeight:700 }}>−</button>
-                    <span style={{ fontFamily:'monospace', fontWeight:800, fontSize:17,
-                      color: qty > 0 ? '#f5a623' : '#8b949e',
-                      minWidth:22, textAlign:'center' }}>{qty}</span>
-                    <button onClick={() => setQty(item.id,1)} style={{
-                      width:34, height:34, borderRadius:'50%',
-                      background: qty > 0 ? '#f5a623' : '#21262d',
-                      border:'1.5px solid #30363d', color: qty > 0 ? '#111' : 'white',
-                      fontSize:20, cursor:'pointer', display:'flex', alignItems:'center',
-                      justifyContent:'center', fontWeight:700 }}>+</button>
-                  </div>
-                </div>
               </div>
-            )
-          })}
-        </div>
-      ))}
+            </div>
+
+            {q && Object.keys(menuFiltrado).length === 0 ? (
+              <div style={{ textAlign:'center', padding:40, color:'#8b949e' }}>
+                <div style={{ fontSize:36, marginBottom:10 }}>🔍</div>
+                <div>Sin resultados para "<strong>{buscar}</strong>"</div>
+              </div>
+            ) : Object.entries(menuFiltrado).map(([cat, items]) => (
+              <div key={cat} style={{ padding:'16px 16px 4px' }}>
+                <div style={{ fontSize:11, fontWeight:800, letterSpacing:3,
+                  color:'#f5a623', textTransform:'uppercase', marginBottom:10,
+                  borderBottom:'1px solid #21262d', paddingBottom:6 }}>{cat}</div>
+                {items.map(item => {
+                  const qty = carrito[item.id] || 0
+                  const disabled = deshabilitados.has(item.id)
+                  return (
+                    <div key={item.id} style={{
+                      background: disabled ? 'rgba(255,255,255,.02)' : qty > 0 ? 'rgba(245,166,35,.08)' : '#161b22',
+                      border:`1.5px solid ${disabled ? '#21262d' : qty > 0 ? '#f5a623' : '#30363d'}`,
+                      borderRadius:14, marginBottom:8, overflow:'hidden',
+                      transition:'all .15s', opacity: disabled ? 0.55 : 1 }}>
+                      <div style={{ display:'flex', alignItems:'stretch' }}>
+                        {item.fotoUrl ? (
+                          <img src={item.fotoUrl} alt={item.name} loading="lazy"
+                            style={{ width:80, height:80, objectFit:'cover', flexShrink:0,
+                              filter: disabled ? 'grayscale(1)' : 'none' }} />
+                        ) : (
+                          <div style={{ width:80, height:80, background:'#21262d',
+                            display:'flex', alignItems:'center', justifyContent:'center',
+                            fontSize:28, flexShrink:0, color:'#30363d' }}>🍽</div>
+                        )}
+                        <div style={{ flex:1, padding:'10px 12px', display:'flex',
+                          alignItems:'center', justifyContent:'space-between' }}>
+                          <div>
+                            <div style={{ display:'flex', alignItems:'center', gap:6, flexWrap:'wrap' }}>
+                              <div style={{ fontWeight:600, fontSize:15, color: disabled ? '#8b949e' : '#c9d1d9',
+                                textDecoration: disabled ? 'line-through' : 'none' }}>{item.name}</div>
+                              {disabled && (
+                                <span style={{ background:'rgba(255,77,77,.15)', color:'#ff4d4d',
+                                  fontSize:9, fontWeight:800, padding:'2px 7px',
+                                  borderRadius:20, letterSpacing:1 }}>AGOTADO</span>
+                              )}
+                            </div>
+                            <div style={{ color: disabled ? '#8b949e' : '#f5a623',
+                              fontWeight:800, fontSize:14, fontFamily:'monospace', marginTop:2 }}>
+                              S/ {item.price}.00
+                            </div>
+                          </div>
+                          <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                            <button onClick={() => !disabled && setQty(item.id,-1)}
+                              disabled={disabled}
+                              style={{ width:34, height:34, borderRadius:'50%', background:'#21262d',
+                                border:'1.5px solid #30363d', color:'white', fontSize:20,
+                                cursor: disabled ? 'not-allowed' : 'pointer',
+                                display:'flex', alignItems:'center', justifyContent:'center', fontWeight:700 }}>−</button>
+                            <span style={{ fontFamily:'monospace', fontWeight:800, fontSize:17,
+                              color: qty > 0 ? '#f5a623' : '#8b949e',
+                              minWidth:22, textAlign:'center' }}>{qty}</span>
+                            <button onClick={() => !disabled && setQty(item.id,1)}
+                              disabled={disabled}
+                              style={{ width:34, height:34, borderRadius:'50%',
+                                background: disabled ? '#21262d' : qty > 0 ? '#f5a623' : '#21262d',
+                                border:'1.5px solid #30363d',
+                                color: disabled ? '#8b949e' : qty > 0 ? '#111' : 'white',
+                                fontSize:20, cursor: disabled ? 'not-allowed' : 'pointer',
+                                display:'flex', alignItems:'center', justifyContent:'center', fontWeight:700 }}>+</button>
+                          </div>
+                        </div>
+                      </div>
+                      {/* Nota por plato — aparece solo si qty > 0 */}
+                      {qty > 0 && !disabled && (
+                        <div style={{ padding:'0 12px 10px', borderTop:'1px solid #21262d' }}>
+                          <input
+                            type="text"
+                            placeholder="✏️ Ej: sin cebolla, extra picante..."
+                            value={notasPlato[item.id] || ''}
+                            onChange={e => setNotasPlato(p => ({ ...p, [item.id]: e.target.value }))}
+                            style={{ width:'100%', background:'#21262d', border:'1px solid #30363d',
+                              borderRadius:8, padding:'7px 10px', color:'white',
+                              fontSize:12, fontFamily:'system-ui,sans-serif', outline:'none',
+                              boxSizing:'border-box' }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            ))}
+          </>
+        )
+      })()}
 
       <div style={{ padding:'8px 16px 0' }}>
         <div style={{ fontSize:11, fontWeight:800, letterSpacing:3, color:'#8b949e',
